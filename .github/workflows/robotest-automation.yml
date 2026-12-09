@@ -5,7 +5,7 @@ name: RoboTest Automation
 on:
   # Also runs on every push to this branch, with the default URL below (a manual run needs the file on the default branch).
   push:
-    branches: ['test-automation-2026-12-09T18-44-52']
+    branches: ['test-automation-2026-12-09T19-01-22']
   workflow_dispatch:
     inputs:
       base_url:
