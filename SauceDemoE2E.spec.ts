@@ -355,4 +355,150 @@ class CheckoutCompletePage extends BasePage {
   }
 
   async expectThankYouConfirmation(): Promise<void> {
-    await this.expectUrlContains
+    await this.expectUrlContains('checkout-complete.html');
+    await expect(this.confirmationHeading).toBeVisible();
+  }
+
+  async backHome(): Promise<void> {
+    await this.backHomeButton.click();
+  }
+}
+
+baseTest.describe('SauceDemo E2E', () => {
+  baseTest.beforeEach(async ({ page }) => {
+    const loginPage = new LoginPage(page);
+    await loginPage.loginAsStandardUser();
+    const inventoryPage = new InventoryPage(page);
+    await inventoryPage.verifyLoaded();
+  });
+
+  baseTest('TC_001: Standard user login lands on inventory page', async ({ page }) => {
+    const inventoryPage = new InventoryPage(page);
+    await inventoryPage.verifyLoaded();
+    await inventoryPage.header.expectBadgeNotVisible();
+  });
+
+  baseTest('TC_002: Inventory page loads with all Add to cart buttons', async ({ page }) => {
+    const inventoryPage = new InventoryPage(page);
+    await inventoryPage.openInventory();
+    await expect(inventoryPage.inventoryItem(BACKPACK)).toBeVisible();
+    await expect(inventoryPage.inventoryItem(BIKE_LIGHT)).toBeVisible();
+    await inventoryPage.expectAllProductButtonsAddToCart();
+  });
+
+  baseTest('TC_003: Adding backpack to cart shows badge and cart item details', async ({ page }) => {
+    const inventoryPage = new InventoryPage(page);
+    const cartPage = new CartPage(page);
+
+    await inventoryPage.addToCart(BACKPACK);
+    await inventoryPage.expectButtonLabel(BACKPACK, 'Remove');
+    await inventoryPage.header.expectBadge(1);
+
+    await inventoryPage.header.openCart();
+    await cartPage.verifyLoaded();
+    await cartPage.expectOnlyCartItem(BACKPACK, 1, BACKPACK_PRICE);
+  });
+
+  baseTest('TC_004: Removing backpack from inventory clears cart', async ({ page }) => {
+    const inventoryPage = new InventoryPage(page);
+    const cartPage = new CartPage(page);
+
+    await inventoryPage.addToCart(BACKPACK);
+    await inventoryPage.header.expectBadge(1);
+
+    await inventoryPage.removeFromCart(BACKPACK);
+    await inventoryPage.expectButtonLabel(BACKPACK, 'Add to cart');
+    await inventoryPage.header.expectBadgeNotVisible();
+
+    await inventoryPage.header.openCart();
+    await cartPage.verifyLoaded();
+    await cartPage.expectCartItemAbsent(BACKPACK);
+    await expect(cartPage.cartItems()).toHaveCount(0);
+
+    await cartPage.continueShopping();
+    await inventoryPage.verifyLoaded();
+  });
+
+  for (const validationCase of checkoutValidationCases) {
+    baseTest(validationCase.title, async ({ page }) => {
+      const inventoryPage = new InventoryPage(page);
+      const cartPage = new CartPage(page);
+      const checkoutInformationPage = new CheckoutInformationPage(page);
+
+      await inventoryPage.addToCart(BACKPACK);
+      await inventoryPage.header.openCart();
+      await cartPage.verifyLoaded();
+      await cartPage.proceedToCheckout();
+      await checkoutInformationPage.verifyOnCheckoutStepOne();
+      await checkoutInformationPage.fillInformation({
+        firstName: validationCase.firstName,
+        lastName: validationCase.lastName,
+        postalCode: validationCase.postalCode,
+      });
+      await checkoutInformationPage.clickContinue();
+      await checkoutInformationPage.expectError(validationCase.expectedError);
+      await checkoutInformationPage.expectFieldError(validationCase.invalidField);
+    });
+  }
+
+  baseTest('TC_008: Successful checkout with backpack shows thank you confirmation', async ({ page }) => {
+    const inventoryPage = new InventoryPage(page);
+    const cartPage = new CartPage(page);
+    const checkoutInformationPage = new CheckoutInformationPage(page);
+    const checkoutOverviewPage = new CheckoutOverviewPage(page);
+    const checkoutCompletePage = new CheckoutCompletePage(page);
+
+    await inventoryPage.addToCart(BACKPACK);
+    await inventoryPage.header.openCart();
+    await cartPage.verifyLoaded();
+    await cartPage.expectOnlyCartItem(BACKPACK, 1, BACKPACK_PRICE);
+
+    await cartPage.proceedToCheckout();
+    await checkoutInformationPage.verifyOnCheckoutStepOne();
+    await checkoutInformationPage.fillInformation(VALID_CHECKOUT_INFORMATION);
+    await checkoutInformationPage.clickContinue();
+
+    await checkoutOverviewPage.verifyLoaded();
+    await checkoutOverviewPage.expectTotals({
+      itemTotal: '$29.99',
+      tax: '$2.40',
+      total: '$32.39',
+    });
+    await checkoutOverviewPage.clickFinish();
+
+    await checkoutCompletePage.expectThankYouConfirmation();
+    await checkoutCompletePage.backHome();
+    await inventoryPage.verifyLoaded();
+  });
+
+  baseTest('TC_009: Successful checkout with backpack and bike light shows correct totals', async ({ page }) => {
+    const inventoryPage = new InventoryPage(page);
+    const cartPage = new CartPage(page);
+    const checkoutInformationPage = new CheckoutInformationPage(page);
+    const checkoutOverviewPage = new CheckoutOverviewPage(page);
+    const checkoutCompletePage = new CheckoutCompletePage(page);
+
+    await inventoryPage.addToCart(BACKPACK);
+    await inventoryPage.addToCart(BIKE_LIGHT);
+    await inventoryPage.header.expectBadge(2);
+
+    await inventoryPage.header.openCart();
+    await cartPage.verifyLoaded();
+    await cartPage.expectCartItem(BACKPACK, 1, BACKPACK_PRICE);
+    await cartPage.expectCartItem(BIKE_LIGHT, 1, '$9.99');
+
+    await cartPage.proceedToCheckout();
+    await checkoutInformationPage.verifyOnCheckoutStepOne();
+    await checkoutInformationPage.fillInformation(VALID_CHECKOUT_INFORMATION);
+    await checkoutInformationPage.clickContinue();
+
+    await checkoutOverviewPage.verifyLoaded();
+    await checkoutOverviewPage.expectTotals({
+      itemTotal: '$39.98',
+      tax: '$3.20',
+      total: '$43.18',
+    });
+    await checkoutOverviewPage.clickFinish();
+    await checkoutCompletePage.expectThankYouConfirmation();
+  });
+});
