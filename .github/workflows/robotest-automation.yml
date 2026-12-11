@@ -61,23 +61,93 @@ jobs:
             use: {
               baseURL: process.env.BASE_URL,
               headless: true,
-              screenshot: 'only-on-failure',
-              trace: 'retain-on-failure',
+              screenshot: 'on',
+              trace: 'on',
             },
           });
         ROBOTEST_PW
         fi
 
+    - name: Record a screenshot and a trace for every test
+      run: |
+        BASE_CFG=$(ls playwright.config.* | head -n 1)
+        case "$BASE_CFG" in
+          *.ts|*.js) BASE_IMPORT="./${BASE_CFG%.*}" ;;
+          *) BASE_IMPORT="./$BASE_CFG" ;;
+        esac
+        cat > playwright.robotest.config.ts <<'ROBOTEST_EVCFG'
+          // @ts-nocheck
+          import * as mod from '__BASE__';
+
+          const base = (mod && mod.default) || mod;
+          const evidence = { screenshot: 'on', trace: 'on' };
+
+          export default {
+            ...base,
+            use: { ...(base.use || {}), ...evidence },
+            projects: base.projects ? base.projects.map((p) => ({ ...p, use: { ...(p.use || {}), ...evidence } })) : base.projects,
+          };
+        ROBOTEST_EVCFG
+        sed -i "s#__BASE__#$BASE_IMPORT#" playwright.robotest.config.ts
+
     - name: Run Playwright tests
       env:
         PLAYWRIGHT_JUNIT_OUTPUT_NAME: robotest-results/junit.xml
-      run: npx playwright test --reporter=list,junit
+        PLAYWRIGHT_JSON_OUTPUT_NAME: robotest-results/playwright.json
+      run: npx playwright test --config=playwright.robotest.config.ts --reporter=list,junit,json
+
+    - name: Collect the screenshots as evidence
+      if: always()
+      run: |
+        mkdir -p robotest-results
+        cat > "$RUNNER_TEMP/robotest-evidence.js" <<'ROBOTEST_EV'
+          const fs = require('fs');
+          const path = require('path');
+          const R = 'robotest-results';
+          let report;
+          try { report = JSON.parse(fs.readFileSync(path.join(R, 'playwright.json'), 'utf8')); } catch (e) { process.exit(0); }
+          fs.mkdirSync(path.join(R, 'evidence'), { recursive: true });
+          fs.mkdirSync(path.join(R, 'traces'), { recursive: true });
+          let traceBytes = 0;
+          const sep = ' ' + String.fromCharCode(8250) + ' ';
+          const out = [];
+          function visit(suite, parents) {
+            for (const spec of suite.specs || []) {
+              const name = parents.concat([spec.title]).join(sep);
+              for (const t of spec.tests || []) {
+                const results = t.results || [];
+                const last = results[results.length - 1];
+                if (!last) continue;
+                const shots = (last.attachments || []).filter((a) => a.path && /^image[/](png|jpeg)$/.test(a.contentType || ''));
+                const shot = shots[shots.length - 1];
+                if (!shot || !fs.existsSync(shot.path)) continue;
+                const file = 'evidence/' + out.length + (shot.contentType === 'image/jpeg' ? '.jpg' : '.png');
+                fs.copyFileSync(shot.path, path.join(R, file));
+                const entry = { name: name, status: last.status, file: file };
+                const tr = (last.attachments || []).find((a) => a.name === 'trace' && a.path && /[.]zip$/.test(a.path) && fs.existsSync(a.path));
+                if (tr) {
+                  const size = fs.statSync(tr.path).size;
+                  if (size <= 8 * 1024 * 1024 && traceBytes + size <= 20 * 1024 * 1024) {
+                    entry.trace = 'traces/' + out.length + '.zip';
+                    fs.copyFileSync(tr.path, path.join(R, entry.trace));
+                    traceBytes += size;
+                  }
+                }
+                out.push(entry);
+              }
+            }
+            for (const s of suite.suites || []) visit(s, parents.concat([s.title]));
+          }
+          for (const top of report.suites || []) visit(top, []);
+          fs.writeFileSync(path.join(R, 'evidence.json'), JSON.stringify(out));
+        ROBOTEST_EV
+        node "$RUNNER_TEMP/robotest-evidence.js" || true
 
     - name: Write run details
       if: always()
       run: |
         mkdir -p robotest-results
-        jq -n --arg framework 'selenium' --arg baseUrl "$BASE_URL" --arg runner 'playwright' \
+        jq -n --arg framework 'playwright' --arg baseUrl "$BASE_URL" --arg runner 'playwright' \
           '{framework: $framework, baseUrl: $baseUrl, runner: $runner}' > robotest-results/meta.json
 
     - name: Upload results
