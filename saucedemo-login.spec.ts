@@ -120,7 +120,7 @@ class InventoryPage extends BasePage {
  */
 class CartPage extends BasePage {
   // Locators
-  readonly cartContainer = this.page.locator('[data-test="cart-container"]');
+  readonly cartContainer = this.page.locator('.cart_container');
   readonly cartList = this.page.locator('[data-test="cart-list"]');
   readonly continueShoppingButton = this.page.getByRole('button', { name: 'Continue Shopping' });
   readonly checkoutButton = this.page.getByRole('button', { name: 'Checkout' });
