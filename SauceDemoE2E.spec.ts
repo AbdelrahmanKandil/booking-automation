@@ -355,4 +355,7 @@ class CheckoutCompletePage extends BasePage {
   }
 
   async expectThankYouConfirmation(): Promise<void> {
-    await this.expectUrlContains
+    await this.expectUrlContains('checkout-complete.html');
+    await expect(this.confirmationHeading).toBeVisible();
+  }
+}
